@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""Telegraph Protocol CLI (simulation only; see SPEC.md).
+
+Usage:
+  telegraph demo [--policy P] [--scenario S]
+  telegraph sim  [--policy P] [--scenario S] [--seed N]
+  telegraph bench [--seeds N] [--output PATH]
+
+Exit codes: 0 success, 2 usage error / simulation core absent /
+unknown policy or scenario, 1 runtime failure.
+
+`demo` is a small self-contained Morse timing demo: it does not need
+the simulation core and always runs. `sim` and `bench` need
+telegraph.core (simulate/POLICIES/SCENARIOS) and refuse with exit 2,
+fabricating nothing, when it is absent.
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+MORSE = {
+    "A": ".-", "B": "-...", "C": "-.-.", "D": "-..", "E": ".",
+    "F": "..-.", "G": "--.", "H": "....", "I": "..", "J": ".---",
+    "K": "-.-", "L": ".-..", "M": "--", "N": "-.", "O": "---",
+    "P": ".--.", "Q": "--.-", "R": ".-.", "S": "...", "T": "-",
+    "U": "..-", "V": "...-", "W": ".--", "X": "-..-", "Y": "-.--",
+    "Z": "--..", "0": "-----", "1": ".----", "2": "..---",
+    "3": "...--", "4": "....-", "5": ".....", "6": "-....",
+    "7": "--...", "8": "---..", "9": "----.",
+}
+
+
+def repo_root():
+    override = os.environ.get("TELEGRAPH_ROOT")
+    if override:
+        return Path(override).expanduser().resolve()
+    return Path(__file__).resolve().parent.parent
+
+
+def timing(text):
+    """Return (elements string, waveform, units) under PARIS timing.
+
+    Dot=1, dash=3, intra-letter gap=1, letter gap=3, word gap=7.
+    Waveform: '#' = key down, '.' = key up, one char per unit.
+    """
+    words = text.upper().split()
+    elements = []
+    waveform = []
+    for wi, word in enumerate(words):
+        if wi:
+            waveform.append("." * 7)
+            elements.append("/")
+        for li, ch in enumerate(word):
+            if li:
+                waveform.append("." * 3)
+            code = MORSE[ch]
+            elements.append(code)
+            for ei, el in enumerate(code):
+                if ei:
+                    waveform.append(".")
+                waveform.append("#" if el == "." else "###")
+    wave = "".join(waveform)
+    return " ".join(elements), wave, len(wave)
+
+
+def cmd_demo(_args):
+    print("Telegraph Protocol demo — simulation only.")
+    print("Self-contained Morse timing demo (does not use the core).")
+    print("Timing (PARIS): dot=1 dash=3 letter-gap=3 word-gap=7 units.")
+    print()
+    for text in ("SOS", "PARIS", "ETAOIN"):
+        elements, wave, units = timing(text)
+        print("%-6s %s" % (text, elements))
+        print("       %s" % wave)
+        print("       %d units, %.2f units/char" % (units, units / len(text)))
+        print()
+    print("PARIS with its trailing word gap is 50 units — the")
+    print("conventional reference word for keying speed. Frequent")
+    print("letters (E, T, A, O, I, N) get the shortest codes; that")
+    print("frequency tuning is the whole coding idea. Run")
+    print("`telegraph sim` / `telegraph bench` for the full model")
+    print("(repeaters, noise, priority) once the core is present.")
+    return 0
+
+
+def _names(value):
+    if isinstance(value, dict):
+        return list(value.keys())
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    return None
+
+
+def load_core():
+    """(simulate, policies, scenarios) or raise LookupError."""
+    root = repo_root()
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    try:
+        from telegraph.core import POLICIES, SCENARIOS, simulate
+    except Exception as exc:
+        raise LookupError(
+            "simulation core absent: cannot import telegraph.core "
+            "(simulate/POLICIES/SCENARIOS) from %s (%s: %s)"
+            % (root, type(exc).__name__, exc)
+        ) from exc
+    policies, scenarios = _names(POLICIES), _names(SCENARIOS)
+    if not callable(simulate) or not policies or not scenarios:
+        raise LookupError(
+            "simulation core incomplete: telegraph.core must provide a "
+            "callable simulate and non-empty POLICIES/SCENARIOS"
+        )
+    return simulate, policies, scenarios
+
+
+def cmd_sim(args):
+    try:
+        simulate, policies, scenarios = load_core()
+    except LookupError as exc:
+        print("error: %s" % exc, file=sys.stderr)
+        print("refusing to fabricate a simulation result", file=sys.stderr)
+        return 2
+    policy = args.policy or ("morse" if "morse" in policies else policies[0])
+    scenario = args.scenario or ("clear" if "clear" in scenarios else scenarios[0])
+    if policy not in policies:
+        print(
+            "error: unknown policy %r (choose from: %s)"
+            % (policy, ", ".join(policies)),
+            file=sys.stderr,
+        )
+        return 2
+    if scenario not in scenarios:
+        print(
+            "error: unknown scenario %r (choose from: %s)"
+            % (scenario, ", ".join(scenarios)),
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        result = simulate(policy, scenario, seed=args.seed)
+    except Exception as exc:
+        print(
+            "error: simulation failed (%s: %s)" % (type(exc).__name__, exc),
+            file=sys.stderr,
+        )
+        return 1
+    if not isinstance(result, dict):
+        print("error: simulate did not return a dict", file=sys.stderr)
+        return 1
+    print(
+        json.dumps(
+            {
+                "policy": policy,
+                "scenario": scenario,
+                "seed": args.seed,
+                "note": "simulation only; see SPEC.md",
+                "result": result,
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+def cmd_bench(args):
+    bench = repo_root() / "bench" / "bench.py"
+    if not bench.is_file():
+        print("error: benchmark not found at %s" % bench, file=sys.stderr)
+        return 1
+    cmd = [sys.executable, str(bench), "--seeds", str(args.seeds)]
+    if args.output:
+        cmd += ["--output", args.output]
+    # bench.py owns the exit-code contract (0 ok, 2 core absent /
+    # under-seeded, 1 run failure); pass it through unchanged.
+    return subprocess.call(cmd)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="telegraph",
+        description="Telegraph Protocol CLI (simulation only). "
+        "Exit 0 success, 2 usage/core-absent, 1 runtime failure.",
+    )
+    sub = parser.add_subparsers(dest="command")
+
+    p_demo = sub.add_parser("demo", help="self-contained Morse timing demo")
+    p_demo.add_argument("--policy", default=None)
+    p_demo.add_argument("--scenario", default=None)
+    p_demo.set_defaults(func=cmd_demo)
+
+    p_sim = sub.add_parser("sim", help="run one simulation, print JSON")
+    p_sim.add_argument("--policy", default=None)
+    p_sim.add_argument("--scenario", default=None)
+    p_sim.add_argument("--seed", type=int, default=42)
+    p_sim.set_defaults(func=cmd_sim)
+
+    p_bench = sub.add_parser(
+        "bench", help="all policies x scenarios x >=5 seeds -> bench/results.json"
+    )
+    p_bench.add_argument("--policy", default=None,
+                         help="accepted for symmetry; bench always runs all policies")
+    p_bench.add_argument("--scenario", default=None,
+                         help="accepted for symmetry; bench always runs all scenarios")
+    p_bench.add_argument("--seeds", type=int, default=5)
+    p_bench.add_argument("--output", default=None)
+    p_bench.set_defaults(func=cmd_bench)
+
+    args = parser.parse_args(argv)
+    if not getattr(args, "func", None):
+        parser.print_usage(sys.stderr)
+        return 2
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
