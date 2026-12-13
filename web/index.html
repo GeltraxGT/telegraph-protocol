@@ -116,11 +116,11 @@
           <td>Framing localises a single-element error to one character.</td></tr>
       </tbody>
     </table>
-    <p class="hint">Fixed-frame assumption, stated plainly: five element slots of
-    2 units each (element + separator) = 10 units for every character, space
-    included. Morse wins only when the text is frequency-skewed (ETAOIN-heavy);
-    try <code>0123456789</code> or the full alphabet and the advantage vanishes
-    or reverses. Edit the message above and this readout follows it.</p>
+    <p class="hint">Fixed frame, matching the Python core: 1 start + 5 data + 1 stop
+    = 7 units for every character, space included. Morse wins only when the
+    text is strongly frequency-skewed (try <code>EEEE TTTT AAAA</code>);
+    ordinary English roughly ties or loses, and <code>0123456789</code> or the
+    full alphabet reverses the advantage outright. Edit the message above and this readout follows it.</p>
     <p id="compare-verdict" class="verdict" role="status"></p>
   </section>
 
