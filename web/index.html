@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Telegraph Protocol — in-browser simulation</title>
+<meta name="description" content="Morse-era messaging as a protocol: variable-length codes, operator skill, line noise and priority telegrams. Labelled in-browser simulation.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9A%A1%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="loading" role="status" aria-live="polite">
+  <p class="loading-title">⚡ Telegraph Protocol</p>
+  <p>Connecting the line… loading the in-browser simulation.</p>
+</div>
+
+<header class="masthead">
+  <p class="kicker">Simulation only · no real line, no real telegrams</p>
+  <h1>Telegraph Protocol</h1>
+  <p class="lede">Morse-era messaging treated as a protocol: variable-length codes
+  assigned by letter frequency, operator skill as a link parameter, line noise,
+  and priority telegrams jumping the queue. This page is a labelled
+  <strong>in-browser simulation</strong> mirroring the core rules in
+  <code>CONTRACT.md</code> — dot = 1 unit, dash = 3, intra-letter gap = 1,
+  letter gap = 3, word gap = 7 (PARIS timing).</p>
+  <p id="status" class="status" role="status" aria-live="polite">
+    <span aria-hidden="true">●</span> <span id="status-text">Line idle — ready to key.</span>
+  </p>
+</header>
+
+<main>
+  <section class="panel key-panel" aria-labelledby="key-heading">
+    <h2 id="key-heading">1 · The key</h2>
+    <p>Press and hold for a dash, tap for a dot. Works with mouse, touch,
+    holding <kbd>Space</kbd>/<kbd>Enter</kbd> on the key, or holding <kbd>K</kbd>
+    anywhere outside a text field. Pause to finish a letter; pause longer for a space.</p>
+    <button id="key" type="button" aria-describedby="key-state">
+      <span class="key-cap" aria-hidden="true"></span>
+      <span class="key-label">Telegraph key — press &amp; hold</span>
+    </button>
+    <p id="key-state" class="key-state">Key up · signal OFF</p>
+    <p class="pending">Pending letter: <code id="pending-code">—</code>
+      <span id="pending-guess"></span></p>
+    <div class="row">
+      <button id="clear-manual" type="button">Clear keyed text</button>
+      <label class="check"><input type="checkbox" id="reduced-motion"> Reduce motion</label>
+    </div>
+    <h3>Keyed by hand</h3>
+    <p id="manual-output" class="decoded" aria-live="polite">(nothing keyed yet)</p>
+  </section>
+
+  <section class="panel" aria-labelledby="send-heading">
+    <h2 id="send-heading">2 · Send a telegram</h2>
+    <label for="message">Message (A–Z, 0–9 and spaces; other characters are dropped and reported)</label>
+    <input id="message" type="text" value="SOS ETAOIN" maxlength="80" autocomplete="off">
+    <div class="row">
+      <button id="send-now" type="button" class="primary">▶ Auto-send now</button>
+      <button id="queue-routine" type="button">＋ Queue as routine</button>
+      <button id="queue-urgent" type="button" class="urgent-btn">⚑ Queue as urgent — jumps ahead</button>
+    </div>
+    <div class="controls">
+      <div>
+        <label for="noise">Line noise: <output id="noise-out" for="noise">5%</output>
+          <span class="hint">per element — flip, drop or spurious element</span></label>
+        <input id="noise" type="range" min="0" max="40" step="1" value="5">
+      </div>
+      <div>
+        <label for="operator">Operator skill</label>
+        <select id="operator">
+          <option value="novice">Novice — 0.6× speed, 8% base errors</option>
+          <option value="trained" selected>Trained — 1.0× speed, 3% base errors</option>
+          <option value="expert">Expert — 1.6× speed, 1% base errors</option>
+        </select>
+      </div>
+    </div>
+    <p class="hint" id="effective-error"></p>
+
+    <h3>Signal waveform</h3>
+    <canvas id="wave" width="920" height="140" role="img"
+      aria-label="Waveform strip showing the telegraph signal switching between ON (high) and OFF (low) over time."></canvas>
+    <p class="hint">High = key down (signal ON), low = key up (signal OFF). The strip
+    is a picture of the same signal the text below reports in words.</p>
+
+    <h3>Received at the far end</h3>
+    <p id="decoded" class="decoded" aria-live="polite">(nothing received yet)</p>
+    <p class="hint">Garbled characters are shown as received and marked
+    <span class="garbled">like this ✗</span> — counted, never silently fixed.
+    Repeaters re-key what they heard, so errors compound over hops.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="queue-heading">
+    <h2 id="queue-heading">3 · Repeater queue &amp; priority</h2>
+    <p>Routine telegrams wait in order. An urgent telegram jumps ahead of every
+    waiting routine one — but never interrupts the telegram already on the line.
+    That is the priority tax: urgent latency falls, routine latency rises.</p>
+    <div class="row">
+      <button id="demo-queue" type="button">Load demo queue (3 routine, then 1 urgent)</button>
+      <button id="start-queue" type="button" class="primary">▶ Start relay</button>
+      <button id="clear-queue" type="button">Clear waiting queue</button>
+    </div>
+    <ol id="queue" class="queue"></ol>
+    <p id="queue-empty" class="hint">Queue empty — nothing waiting.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="compare-heading">
+    <h2 id="compare-heading">4 · Morse vs fixed-length code</h2>
+    <p id="compare-text"></p>
+    <table>
+      <thead><tr><th scope="col">Code</th><th scope="col">Units</th><th scope="col">Units / character</th><th scope="col">What noise does</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Morse (variable-length)</th>
+          <td id="morse-units">—</td><td id="morse-upc">—</td>
+          <td>A flipped or dropped element can slip a letter boundary and garble neighbours.</td></tr>
+        <tr><th scope="row">Fixed 5-element frame</th>
+          <td id="fixed-units">—</td><td id="fixed-upc">—</td>
+          <td>Framing localises a single-element error to one character.</td></tr>
+      </tbody>
+    </table>
+    <p class="hint">Fixed-frame assumption, stated plainly: five element slots of
+    2 units each (element + separator) = 10 units for every character, space
+    included. Morse wins only when the text is frequency-skewed (ETAOIN-heavy);
+    try <code>0123456789</code> or the full alphabet and the advantage vanishes
+    or reverses. Edit the message above and this readout follows it.</p>
+    <p id="compare-verdict" class="verdict" role="status"></p>
+  </section>
+
+  <section class="panel" aria-labelledby="counters-heading">
+    <h2 id="counters-heading">5 · Counters, in words</h2>
+    <ul class="counters">
+      <li>Telegrams delivered: <strong id="c-delivered">zero (0)</strong></li>
+      <li>Character errors received: <strong id="c-errors">zero (0)</strong></li>
+      <li>Characters received: <strong id="c-chars">zero (0)</strong></li>
+      <li>Signal units sent: <strong id="c-units">zero (0)</strong></li>
+      <li>Units per character sent: <strong id="c-upc">not yet measurable</strong></li>
+      <li>Telegrams waiting in queue: <strong id="c-waiting">zero (0)</strong></li>
+    </ul>
+    <button id="reset-counters" type="button">Reset counters</button>
+  </section>
+</main>
+
+<footer>
+  <p>Telegraph Protocol — a simulation toy. No external resources are loaded by
+  this page. Source and the binding contract:
+  <a href="https://github.com/GeltraxGT/telegraph-protocol">github.com/GeltraxGT/telegraph-protocol</a>.</p>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
