@@ -21,7 +21,7 @@ const OPERATORS = {
   trained: { label:"Trained", speed:1.0, baseError:0.03 },
   expert:  { label:"Expert",  speed:1.6, baseError:0.01 }
 };
-const FIXED_UNITS_PER_CHAR = 10; // five 2-unit slots (element + separator), stated in the UI
+const FIXED_UNITS_PER_CHAR = 7; // 1 start + 5 data + 1 stop, matching telegraph/core.py
 
 const $ = (id) => document.getElementById(id);
 const els = {
